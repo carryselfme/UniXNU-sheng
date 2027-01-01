@@ -73,18 +73,36 @@ jobs:
           path: device
           submodules: recursive
 
-      - name: dual-system root partition label
+      - name: dual-system root label and first-install args
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          path = Path('device/drivers/ShengUfs/RootLayout.h')
-          text = path.read_text(encoding='utf-8')
+
+          layout = Path('device/drivers/ShengUfs/RootLayout.h')
+          text = layout.read_text(encoding='utf-8')
           old = 'static const char wanted[] = "userdata";'
           new = 'static const char wanted[] = "unixnu";'
           if text.count(old) != 1:
               raise SystemExit('root partition label not found exactly once: %d' % text.count(old))
-          path.write_text(text.replace(old, new), encoding='utf-8')
+          layout.write_text(text.replace(old, new), encoding='utf-8')
           print('ShengUfs root partition label set to unixnu (dual-system)')
+
+          board = Path('device/board.toml')
+          lines = board.read_text(encoding='utf-8').splitlines(keepends=True)
+          hits = [i for i, line in enumerate(lines)
+                  if line.startswith('"kernel_args" = [') and '"aks-data-identity=1"' in line]
+          if len(hits) != 1:
+              raise SystemExit('macOS kernel_args line not found exactly once: %d' % len(hits))
+          line = lines[hits[0]]
+          body = line.rstrip('\r\n')
+          tail = line[len(body):]
+          if not body.endswith('"]'):
+              raise SystemExit('kernel_args line does not end with a quoted list')
+          body = body.replace('"aks-data-identity=1"', '"aks-data-identity=2"')
+          body = body[:-2] + '", "data-reset=1"]'
+          lines[hits[0]] = body + tail
+          board.write_text(''.join(lines), encoding='utf-8')
+          print('macOS kernel_args carry data-reset=1 and aks-data-identity=2 (first install)')
           PY
 
       - name: resolve refs and build paths
@@ -368,20 +386,6 @@ jobs:
           fi
           scripts/package.sh "${args[@]}"
 
-      - name: first-install boot image
-        env:
-          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
-          RAM_TARGET: ${{ inputs.ram }}
-        run: |
-          set -eu
-          case "$RAM_TARGET" in
-            all) echo "::notice::ram=all: no first-install variant"; exit 0 ;;
-          esac
-          SRC="$WORK_DIR/boot/boot-$RAM_TARGET.img"
-          OUT="$WORK_DIR/boot/boot-$RAM_TARGET-init.img"
-          python3 device/scripts/repack-sheng-boot.py "$SRC" "$OUT" \
-            --kernel-arg data-reset=1 --kernel-arg aks-data-identity=2
-          ls -l "$SRC" "$OUT"
 
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
