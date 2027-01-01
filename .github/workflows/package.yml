@@ -73,19 +73,10 @@ jobs:
           path: device
           submodules: recursive
 
-      - name: dual-system root label and first-install args
+      - name: first-install Data args
         run: |
           python3 - <<'PY'
           from pathlib import Path
-
-          layout = Path('device/drivers/ShengUfs/RootLayout.h')
-          text = layout.read_text(encoding='utf-8')
-          old = 'static const char wanted[] = "userdata";'
-          new = 'static const char wanted[] = "unixnu";'
-          if text.count(old) != 1:
-              raise SystemExit('root partition label not found exactly once: %d' % text.count(old))
-          layout.write_text(text.replace(old, new), encoding='utf-8')
-          print('ShengUfs root partition label set to unixnu (dual-system)')
 
           board = Path('device/board.toml')
           lines = board.read_text(encoding='utf-8').splitlines(keepends=True)
